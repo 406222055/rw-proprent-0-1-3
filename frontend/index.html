@@ -7,7 +7,37 @@
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <div class="app-shell">
+    <div class="login-view" id="loginView">
+      <div class="login-card">
+        <div class="login-brand">
+          <span class="brand-mark">RW</span>
+          <div>
+            <strong>PropRent</strong>
+            <small>影视道具租赁管理系统</small>
+          </div>
+        </div>
+        <h1>账号登录</h1>
+        <p class="login-subtitle">请输入您的账号和密码</p>
+        <form id="loginForm" class="login-form">
+          <label>
+            用户名
+            <input name="username" required placeholder="请输入用户名" />
+          </label>
+          <label>
+            密码
+            <input name="password" type="password" required placeholder="请输入密码" />
+          </label>
+          <button type="submit" class="primary-action login-btn">登 录</button>
+          <div class="login-tips">
+            <p>默认测试账号：</p>
+            <p>管理员：admin / admin123</p>
+            <p>操作员：operator / op123</p>
+          </div>
+        </form>
+      </div>
+    </div>
+
+    <div class="app-shell" id="appShell">
       <aside class="sidebar">
         <div class="brand">
           <span class="brand-mark">RW</span>
@@ -16,21 +46,36 @@
             <small>影视道具租赁</small>
           </div>
         </div>
-        <nav>
-          <button class="nav-item active" data-view="dashboard">总览</button>
-          <button class="nav-item" data-view="props">道具库</button>
-          <button class="nav-item" data-view="rentals">租赁单</button>
-          <button class="nav-item" data-view="returns">归还赔付</button>
+        <nav id="navMenu">
+          <button class="nav-item active" data-view="dashboard" data-role="all">总览</button>
+          <button class="nav-item" data-view="props" data-role="admin">道具库</button>
+          <button class="nav-item" data-view="rentals" data-role="all">租赁单</button>
+          <button class="nav-item" data-view="returns" data-role="all">归还赔付</button>
+          <button class="nav-item" data-view="approval" data-role="admin">赔付审核</button>
+          <button class="nav-item" data-view="records" data-role="all">我的记录</button>
         </nav>
+        <div class="sidebar-footer">
+          <div class="user-info" id="userInfo">
+            <div class="user-avatar" id="userAvatar">U</div>
+            <div class="user-detail">
+              <div class="user-name" id="userName">用户</div>
+              <div class="user-role" id="userRole">角色</div>
+            </div>
+          </div>
+          <button class="logout-btn" id="logoutBtn">退出登录</button>
+        </div>
       </aside>
 
       <main class="workspace">
         <header class="topbar">
           <div>
             <h1>影视道具租赁与损耗赔付系统</h1>
-            <p>从入库、租出、归还验损到赔付结算的一版闭环。</p>
+            <p id="topbarSubtitle">从入库、租出、归还验损到赔付结算的一版闭环。</p>
           </div>
-          <button class="primary-action" id="refreshBtn">刷新数据</button>
+          <div class="topbar-actions">
+            <button class="secondary-action" id="exportBtn" data-role="admin">导出数据</button>
+            <button class="primary-action" id="refreshBtn">刷新数据</button>
+          </div>
         </header>
 
         <section class="view active" id="dashboard">
@@ -129,7 +174,63 @@
             <div id="returnCards" class="return-list"></div>
           </section>
         </section>
+
+        <section class="view" id="approval">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>赔付审核</h2>
+              <span class="tag warn" id="pendingApprovalBadge">待审核 0</span>
+            </div>
+            <div id="approvalCards" class="approval-list"></div>
+          </section>
+        </section>
+
+        <section class="view" id="records">
+          <section class="panel">
+            <div class="panel-head">
+              <h2>我的操作记录</h2>
+              <div class="records-filter">
+                <select id="recordTypeFilter">
+                  <option value="all">全部记录</option>
+                  <option value="created">我创建的</option>
+                  <option value="returned">我归还的</option>
+                </select>
+              </div>
+            </div>
+            <div id="recordsList" class="records-list"></div>
+          </section>
+        </section>
       </main>
+    </div>
+
+    <div class="modal-overlay" id="sessionExpiredModal">
+      <div class="modal">
+        <div class="modal-header">
+          <h3>会话已过期</h3>
+        </div>
+        <div class="modal-body">
+          <p id="sessionExpiredMessage">您的登录会话已过期，请重新登录。</p>
+          <p class="modal-warning" id="sessionExpiredWarning">您正在填写的表单数据已暂存，登录后可继续。</p>
+        </div>
+        <div class="modal-footer">
+          <button class="primary-action" id="reloginBtn">重新登录</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="modal-overlay" id="confirmModal">
+      <div class="modal">
+        <div class="modal-header">
+          <h3 id="confirmTitle">确认操作</h3>
+        </div>
+        <div class="modal-body">
+          <p id="confirmMessage"></p>
+        </div>
+        <div class="modal-footer">
+          <button class="secondary-action" id="confirmCancelBtn">取消</button>
+          <button class="primary-action" id="confirmOkBtn">确认</button>
+        </div>
+      </div>
     </div>
 
     <div id="toast" class="toast" role="status"></div>

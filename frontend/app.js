@@ -5,9 +5,12 @@ const moneyFormatter = new Intl.NumberFormat('zh-CN', {
 });
 
 const state = {
+  currentUser: null,
   props: [],
   rentals: [],
-  summary: {}
+  summary: {},
+  pendingFormData: null,
+  currentView: 'dashboard'
 };
 
 const damageLabels = {
@@ -18,39 +21,262 @@ const damageLabels = {
   lost: '丢失'
 };
 
+const roleLabels = {
+  admin: '管理员',
+  operator: '操作员'
+};
+
+const FORM_DRAFT_KEY = 'proprent_form_draft';
+
+function saveFormDraft(formId, data) {
+  const drafts = JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}');
+  drafts[formId] = { data, timestamp: Date.now() };
+  localStorage.setItem(FORM_DRAFT_KEY, JSON.stringify(drafts));
+}
+
+function getFormDraft(formId) {
+  const drafts = JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}');
+  return drafts[formId] || null;
+}
+
+function clearFormDraft(formId) {
+  const drafts = JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}');
+  delete drafts[formId];
+  localStorage.setItem(FORM_DRAFT_KEY, JSON.stringify(drafts));
+}
+
+function restoreFormDraft(formId, formElement) {
+  const draft = getFormDraft(formId);
+  if (!draft) return false;
+  const formData = new FormData(formElement);
+  Object.entries(draft.data).forEach(([key, value]) => {
+    const input = formElement.querySelector(`[name="${key}"]`);
+    if (input) {
+      if (input.type === 'checkbox') {
+        input.checked = value;
+      } else {
+        input.value = value;
+      }
+    }
+  });
+  return true;
+}
+
+function hasAnyFormData() {
+  const forms = ['propForm', 'rentalForm'];
+  for (const formId of forms) {
+    const form = document.getElementById(formId);
+    if (!form) continue;
+    const formData = new FormData(form);
+    for (const [, value] of formData.entries()) {
+      if (String(value).trim()) return true;
+    }
+  }
+  const returnForms = document.querySelectorAll('.return-card');
+  for (const form of returnForms) {
+    const paidInput = form.querySelector('[name="paidTotal"]');
+    if (paidInput && Number(paidInput.value) > 0) return true;
+    const conditionInputs = form.querySelectorAll('[name="returnCondition"]');
+    for (const input of conditionInputs) {
+      if (input.value.trim()) return true;
+    }
+  }
+  return false;
+}
+
+function saveAllFormDrafts() {
+  const forms = ['propForm', 'rentalForm'];
+  for (const formId of forms) {
+    const form = document.getElementById(formId);
+    if (!form) continue;
+    const data = formDataToObject(form);
+    if (Object.values(data).some(v => String(v).trim())) {
+      saveFormDraft(formId, data);
+    }
+  }
+}
+
 const api = {
   async get(path) {
-    const response = await fetch(path);
+    const response = await fetch(path, { credentials: 'include' });
     return parseResponse(response);
   },
   async post(path, payload) {
     const response = await fetch(path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      credentials: 'include',
       body: JSON.stringify(payload)
     });
     return parseResponse(response);
+  },
+  async download(path) {
+    const response = await fetch(path, { credentials: 'include' });
+    if (!response.ok) {
+      const data = await response.json().catch(() => ({ message: '下载失败' }));
+      throw new Error(data.message || '下载失败');
+    }
+    const blob = await response.blob();
+    const url = window.URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    const disposition = response.headers.get('Content-Disposition');
+    const filenameMatch = disposition && disposition.match(/filename="?([^"]+)"?/);
+    a.download = filenameMatch ? filenameMatch[1] : 'export.csv';
+    document.body.appendChild(a);
+    a.click();
+    document.body.removeChild(a);
+    window.URL.revokeObjectURL(url);
   }
 };
 
 async function parseResponse(response) {
-  const data = await response.json();
+  const data = await response.json().catch(() => ({ message: '响应解析失败' }));
   if (!response.ok) {
+    if (response.status === 401) {
+      handleSessionExpired(data.code === 'UNAUTHORIZED' && hasAnyFormData());
+    }
     throw new Error(data.message || '请求失败');
   }
   return data;
+}
+
+function handleSessionExpired(hasFormData) {
+  saveAllFormDrafts();
+  state.currentUser = null;
+  const modal = document.getElementById('sessionExpiredModal');
+  const warning = document.getElementById('sessionExpiredWarning');
+  warning.style.display = hasFormData ? 'block' : 'none';
+  modal.classList.add('show');
+  showLoginView();
+}
+
+function showLoginView() {
+  document.getElementById('loginView').style.display = 'flex';
+  document.getElementById('appShell').style.display = 'none';
+}
+
+function showAppView() {
+  document.getElementById('loginView').style.display = 'none';
+  document.getElementById('appShell').style.display = 'grid';
 }
 
 function money(value) {
   return moneyFormatter.format(Number(value || 0));
 }
 
-function toast(message) {
+function toast(message, type = 'info') {
   const target = document.querySelector('#toast');
   target.textContent = message;
-  target.classList.add('show');
+  target.className = `toast show ${type}`;
   window.clearTimeout(toast.timer);
   toast.timer = window.setTimeout(() => target.classList.remove('show'), 2400);
+}
+
+function showConfirm(title, message, onConfirm) {
+  const modal = document.getElementById('confirmModal');
+  document.getElementById('confirmTitle').textContent = title;
+  document.getElementById('confirmMessage').textContent = message;
+  modal.classList.add('show');
+  const okBtn = document.getElementById('confirmOkBtn');
+  const cancelBtn = document.getElementById('confirmCancelBtn');
+  const closeHandler = () => {
+    modal.classList.remove('show');
+    okBtn.removeEventListener('click', okHandler);
+    cancelBtn.removeEventListener('click', closeHandler);
+  };
+  const okHandler = () => {
+    closeHandler();
+    onConfirm();
+  };
+  okBtn.addEventListener('click', okHandler);
+  cancelBtn.addEventListener('click', closeHandler);
+}
+
+function isAdmin() {
+  return state.currentUser && state.currentUser.role === 'admin';
+}
+
+function applyRoleVisibility() {
+  const roleElements = document.querySelectorAll('[data-role]');
+  roleElements.forEach(el => {
+    const requiredRole = el.dataset.role;
+    if (requiredRole === 'all') {
+      el.style.display = '';
+    } else if (requiredRole === 'admin') {
+      el.style.display = isAdmin() ? '' : 'none';
+    }
+  });
+  const subtitle = document.getElementById('topbarSubtitle');
+  if (isAdmin()) {
+    subtitle.textContent = '管理道具库、审核赔付、导出数据，完整掌控运营。';
+  } else {
+    subtitle.textContent = '开单、归还、查看操作记录，高效完成日常业务。';
+  }
+}
+
+function updateUserInfo() {
+  if (!state.currentUser) return;
+  document.getElementById('userName').textContent = state.currentUser.name;
+  document.getElementById('userRole').textContent = roleLabels[state.currentUser.role] || '用户';
+  document.getElementById('userAvatar').textContent = state.currentUser.name.charAt(0);
+}
+
+async function checkSession() {
+  try {
+    const { user } = await api.get('/api/auth/session');
+    state.currentUser = user;
+    if (user) {
+      updateUserInfo();
+      applyRoleVisibility();
+      showAppView();
+      document.getElementById('sessionExpiredModal').classList.remove('show');
+      return true;
+    }
+  } catch (e) {
+    // Session invalid
+  }
+  state.currentUser = null;
+  showLoginView();
+  return false;
+}
+
+async function login(username, password) {
+  const { user } = await api.post('/api/auth/login', { username, password });
+  state.currentUser = user;
+  updateUserInfo();
+  applyRoleVisibility();
+  showAppView();
+  document.getElementById('sessionExpiredModal').classList.remove('show');
+  if (hasAnyFormData() || Object.keys(JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}')).length > 0) {
+    toast('登录成功！您之前的表单草稿已保留', 'info');
+  } else {
+    toast(`欢迎回来，${user.name}`, 'info');
+  }
+  await loadData();
+  checkAndRestoreDrafts();
+}
+
+function checkAndRestoreDrafts() {
+  const forms = ['propForm', 'rentalForm'];
+  for (const formId of forms) {
+    const form = document.getElementById(formId);
+    if (form && restoreFormDraft(formId, form)) {
+      clearFormDraft(formId);
+    }
+  }
+}
+
+async function logout() {
+  try {
+    await api.post('/api/auth/logout');
+  } catch (e) {
+    // Ignore logout errors
+  }
+  state.currentUser = null;
+  localStorage.removeItem(FORM_DRAFT_KEY);
+  showLoginView();
+  toast('已退出登录');
 }
 
 async function loadData() {
@@ -73,6 +299,8 @@ function renderAll() {
   renderRentalPicker();
   renderRentals();
   renderReturns();
+  renderApprovals();
+  renderRecords();
 }
 
 function renderSummary() {
@@ -82,6 +310,9 @@ function renderSummary() {
     ['租借中订单', state.summary.activeRentalCount],
     ['待收赔付', money(state.summary.compensationReceivable)]
   ];
+  if (isAdmin()) {
+    cards.push(['待审核赔付', state.summary.pendingApprovalCount || 0]);
+  }
   document.querySelector('#summaryCards').innerHTML = cards
     .map(([label, value]) => `<article class="metric"><span>${label}</span><strong>${value}</strong></article>`)
     .join('');
@@ -177,6 +408,7 @@ function renderRentals() {
           <span>${rental.startDate} 至 ${rental.endDate}</span>
           <span>${rental.items.map((item) => `${item.propName} x${item.quantity}`).join('，')}</span>
           <span>租金 <span class="money">${money(rental.rentTotal)}</span>，押金 <span class="money">${money(rental.depositTotal)}</span>，赔付 <span class="money">${money(rental.compensationTotal)}</span></span>
+          ${rental.compensationTotal > 0 ? `<span class="${rental.compensationApproved ? '' : 'tag warn'}">赔付状态：${rental.compensationApproved ? '已审核' : '待审核'}</span>` : ''}
         </div>
       </article>`
         )
@@ -231,13 +463,115 @@ function renderReturns() {
   });
 }
 
+function renderApprovals() {
+  const pending = state.rentals.filter(
+    (r) => r.status === 'returned' && r.compensationTotal > 0 && r.compensationApproved !== true
+  );
+  document.getElementById('pendingApprovalBadge').textContent = `待审核 ${pending.length}`;
+  document.getElementById('approvalCards').innerHTML = pending.length
+    ? pending
+        .map(
+          (rental) => `
+      <article class="approval-card">
+        <header>
+          <div>
+            <strong>${rental.orderNo}</strong>
+            <div class="meta">${rental.crewName} · ${rental.sceneName}</div>
+          </div>
+          <span class="tag warn">待审核</span>
+        </header>
+        <div class="line-list">
+          <span>归还时间：${new Date(rental.returnedAt).toLocaleString('zh-CN')}</span>
+          <span>租金 <span class="money">${money(rental.rentTotal)}</span>，押金 <span class="money">${money(rental.depositTotal)}</span></span>
+          <span>应付赔付 <span class="money danger-text">${money(rental.compensationTotal)}</span>，已收赔付 <span class="money">${money(rental.paidTotal)}</span></span>
+          <span>待收差额 <span class="money danger-text">${money(rental.compensationTotal - rental.paidTotal)}</span></span>
+        </div>
+        <div class="approval-items">
+          <div class="subhead">明细</div>
+          ${rental.items
+            .filter((item) => item.compensationAmount > 0)
+            .map(
+              (item) => `
+            <div class="approval-item-row">
+              <span>${item.propName} x${item.quantity}</span>
+              <span>${damageLabels[item.damageLevel]}</span>
+              <span class="money">${money(item.compensationAmount)}</span>
+            </div>
+          `
+            )
+            .join('')}
+        </div>
+        <div class="actions">
+          <button class="primary-action" data-action="approve" data-rental-id="${rental.id}">审核通过</button>
+        </div>
+      </article>`
+        )
+        .join('')
+    : '<div class="empty">暂无待审核赔付</div>';
+
+  document.querySelectorAll('[data-action="approve"]').forEach((btn) => {
+    btn.addEventListener('click', (e) => {
+      const rentalId = e.currentTarget.dataset.rentalId;
+      const rental = state.rentals.find((r) => r.id === rentalId);
+      showConfirm(
+        '确认审核通过',
+        `确认通过 ${rental?.orderNo} 的赔付审核？赔付金额 ${money(rental?.compensationTotal)}`,
+        () => handleApprove(rentalId)
+      );
+    });
+  });
+}
+
+function renderRecords() {
+  const filter = document.getElementById('recordTypeFilter').value;
+  let records = state.rentals;
+  if (state.currentUser) {
+    if (filter === 'created') {
+      records = records.filter((r) => r.createdBy === state.currentUser.id);
+    } else if (filter === 'returned') {
+      records = records.filter((r) => r.returnedBy === state.currentUser.id);
+    }
+  }
+  document.getElementById('recordsList').innerHTML = records.length
+    ? records
+        .map(
+          (rental) => `
+      <article class="record-card">
+        <header>
+          <div>
+            <strong>${rental.orderNo}</strong>
+            <div class="meta">${rental.crewName} · ${rental.sceneName}</div>
+          </div>
+          <span class="tag ${rental.status === 'returned' ? '' : 'warn'}">${rental.status === 'returned' ? '已归还' : '租借中'}</span>
+        </header>
+        <div class="line-list">
+          <span>${rental.startDate} 至 ${rental.endDate}</span>
+          <span>${rental.items.map((item) => `${item.propName} x${item.quantity}`).join('，')}</span>
+          <span>租金 <span class="money">${money(rental.rentTotal)}</span>，押金 <span class="money">${money(rental.depositTotal)}</span>，赔付 <span class="money">${money(rental.compensationTotal)}</span></span>
+          <span class="meta">创建于 ${new Date(rental.createdAt).toLocaleString('zh-CN')}${rental.returnedAt ? `，归还于 ${new Date(rental.returnedAt).toLocaleString('zh-CN')}` : ''}</span>
+        </div>
+      </article>`
+        )
+        .join('')
+    : '<div class="empty">暂无记录</div>';
+}
+
 function bindNavigation() {
   document.querySelectorAll('.nav-item').forEach((button) => {
     button.addEventListener('click', () => {
+      const requiredRole = button.dataset.role;
+      if (requiredRole === 'admin' && !isAdmin()) {
+        toast('您没有权限访问此功能');
+        return;
+      }
       document.querySelectorAll('.nav-item').forEach((item) => item.classList.remove('active'));
       document.querySelectorAll('.view').forEach((view) => view.classList.remove('active'));
       button.classList.add('active');
-      document.querySelector(`#${button.dataset.view}`).classList.add('active');
+      const viewId = button.dataset.view;
+      document.querySelector(`#${viewId}`).classList.add('active');
+      state.currentView = viewId;
+      if (viewId === 'records') renderRecords();
+      if (viewId === 'approval') renderApprovals();
     });
   });
 }
@@ -246,13 +580,30 @@ function formDataToObject(form) {
   return Object.fromEntries(new FormData(form).entries());
 }
 
+async function handleLoginSubmit(event) {
+  event.preventDefault();
+  const { username, password } = formDataToObject(event.currentTarget);
+  try {
+    await login(username, password);
+    event.currentTarget.reset();
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
 async function handlePropSubmit(event) {
   event.preventDefault();
   const payload = formDataToObject(event.currentTarget);
-  await api.post('/api/props', payload);
-  event.currentTarget.reset();
-  toast('道具已入库');
-  await loadData();
+  saveFormDraft('propForm', payload);
+  try {
+    await api.post('/api/props', payload);
+    event.currentTarget.reset();
+    clearFormDraft('propForm');
+    toast('道具已入库');
+    await loadData();
+  } catch (error) {
+    toast(error.message, 'error');
+  }
 }
 
 async function handleRentalSubmit(event) {
@@ -263,10 +614,20 @@ async function handleRentalSubmit(event) {
     .map((input) => ({ propId: input.dataset.propId, quantity: Number(input.value) }))
     .filter((item) => item.quantity > 0);
 
-  await api.post('/api/rentals', payload);
-  form.reset();
-  toast('租赁单已生成，库存已占用');
-  await loadData();
+  saveFormDraft('rentalForm', { ...payload, items: payload.items });
+
+  try {
+    await api.post('/api/rentals', payload);
+    form.reset();
+    document.querySelectorAll('#rentalPropPicker input').forEach((input) => {
+      input.value = 0;
+    });
+    clearFormDraft('rentalForm');
+    toast('租赁单已生成，库存已占用');
+    await loadData();
+  } catch (error) {
+    toast(error.message, 'error');
+  }
 }
 
 async function handleReturnSubmit(event) {
@@ -281,21 +642,87 @@ async function handleReturnSubmit(event) {
     }))
   };
 
-  await api.post(`/api/rentals/${form.dataset.rentalId}/return`, payload);
-  toast('归还已确认，赔付金额已计算');
-  await loadData();
+  try {
+    await api.post(`/api/rentals/${form.dataset.rentalId}/return`, payload);
+    toast('归还已确认，赔付金额已计算');
+    await loadData();
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function handleApprove(rentalId) {
+  try {
+    await api.post(`/api/rentals/${rentalId}/approve-compensation`, {});
+    toast('赔付已审核通过');
+    await loadData();
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+async function handleExport() {
+  try {
+    await api.download('/api/export/rentals');
+    toast('数据导出成功');
+  } catch (error) {
+    toast(error.message, 'error');
+  }
+}
+
+function setupFormAutoSave() {
+  const forms = ['propForm', 'rentalForm'];
+  forms.forEach((formId) => {
+    const form = document.getElementById(formId);
+    if (!form) return;
+    form.addEventListener('input', () => {
+      const data = formDataToObject(form);
+      if (Object.values(data).some((v) => String(v).trim())) {
+        saveFormDraft(formId, data);
+      }
+    });
+  });
 }
 
 function bindForms() {
-  document.querySelector('#refreshBtn').addEventListener('click', loadData);
+  document.querySelector('#loginForm').addEventListener('submit', (event) => {
+    handleLoginSubmit(event).catch((error) => toast(error.message, 'error'));
+  });
+
+  document.querySelector('#logoutBtn').addEventListener('click', () => {
+    showConfirm('确认退出', '确定要退出登录吗？未保存的表单数据将丢失。', logout);
+  });
+
+  document.querySelector('#reloginBtn').addEventListener('click', () => {
+    document.getElementById('sessionExpiredModal').classList.remove('show');
+  });
+
+  document.querySelector('#refreshBtn').addEventListener('click', () => {
+    loadData().catch((error) => toast(error.message, 'error'));
+  });
+
+  document.querySelector('#exportBtn').addEventListener('click', handleExport);
+
   document.querySelector('#propForm').addEventListener('submit', (event) => {
-    handlePropSubmit(event).catch((error) => toast(error.message));
+    handlePropSubmit(event).catch((error) => toast(error.message, 'error'));
   });
+
   document.querySelector('#rentalForm').addEventListener('submit', (event) => {
-    handleRentalSubmit(event).catch((error) => toast(error.message));
+    handleRentalSubmit(event).catch((error) => toast(error.message, 'error'));
   });
+
+  document.getElementById('recordTypeFilter').addEventListener('change', renderRecords);
+
+  setupFormAutoSave();
 }
 
-bindNavigation();
-bindForms();
-loadData().catch((error) => toast(error.message));
+async function init() {
+  bindNavigation();
+  bindForms();
+  const loggedIn = await checkSession();
+  if (loggedIn) {
+    loadData().catch((error) => toast(error.message, 'error'));
+  }
+}
+
+init();

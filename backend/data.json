@@ -1,4 +1,22 @@
 {
+  "users": [
+    {
+      "id": "user-admin-001",
+      "username": "admin",
+      "passwordHash": "d86e5d8d391b13b64501d5d7907c7c4c1aafc12f289f960572e1ee9948fa6de0",
+      "name": "系统管理员",
+      "role": "admin",
+      "createdAt": "2026-06-15T00:00:00.000Z"
+    },
+    {
+      "id": "user-operator-001",
+      "username": "operator",
+      "passwordHash": "3caf3fb4dddc3ae4dd0dd184e3e7511d525b539ad660dc84f835866de89cccc0",
+      "name": "前台操作员",
+      "role": "operator",
+      "createdAt": "2026-06-15T00:00:00.000Z"
+    }
+  ],
   "props": [
     {
       "id": "prop-camera-01",
@@ -12,6 +30,7 @@
       "stockAvailable": 2,
       "conditionNote": "外壳做旧，镜头盖可拆",
       "status": "available",
+      "createdBy": "user-admin-001",
       "createdAt": "2026-06-15T00:00:00.000Z"
     },
     {
@@ -26,6 +45,7 @@
       "stockAvailable": 4,
       "conditionNote": "椅背左侧有轻微划痕",
       "status": "available",
+      "createdBy": "user-admin-001",
       "createdAt": "2026-06-15T00:00:00.000Z"
     },
     {
@@ -40,6 +60,7 @@
       "stockAvailable": 8,
       "conditionNote": "安全软质道具，不开刃",
       "status": "available",
+      "createdBy": "user-admin-001",
       "createdAt": "2026-06-15T00:00:00.000Z"
     }
   ],
