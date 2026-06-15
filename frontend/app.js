@@ -10,7 +10,8 @@ const state = {
   rentals: [],
   summary: {},
   pendingFormData: null,
-  currentView: 'dashboard'
+  currentView: 'dashboard',
+  hasReturnDraft: false
 };
 
 const damageLabels = {
@@ -76,12 +77,126 @@ function hasAnyFormData() {
   for (const form of returnForms) {
     const paidInput = form.querySelector('[name="paidTotal"]');
     if (paidInput && Number(paidInput.value) > 0) return true;
+    const damageSelects = form.querySelectorAll('[name="damageLevel"]');
+    for (const select of damageSelects) {
+      if (select.value !== 'none') return true;
+    }
     const conditionInputs = form.querySelectorAll('[name="returnCondition"]');
     for (const input of conditionInputs) {
       if (input.value.trim()) return true;
     }
   }
+  const drafts = JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}');
+  if (Object.keys(drafts).length > 0) {
+    for (const [key, draft] of Object.entries(drafts)) {
+      if (key === '_returnForms') {
+        if (draft.data && Object.keys(draft.data).length > 0) return true;
+      } else if (draft.data) {
+        if (Object.values(draft.data).some(v => String(v).trim())) return true;
+      }
+    }
+  }
   return false;
+}
+
+function collectReturnFormData(formElement) {
+  const rentalId = formElement.dataset.rentalId;
+  const paidTotal = Number(formElement.querySelector('[name="paidTotal"]')?.value || 0);
+  const items = {};
+  formElement.querySelectorAll('.return-item').forEach(itemEl => {
+    const itemId = itemEl.dataset.itemId;
+    const damageLevel = itemEl.querySelector('[name="damageLevel"]')?.value || 'none';
+    const returnCondition = itemEl.querySelector('[name="returnCondition"]')?.value || '';
+    items[itemId] = { damageLevel, returnCondition };
+  });
+  return { rentalId, paidTotal, items };
+}
+
+function saveReturnFormDrafts() {
+  const returnForms = document.querySelectorAll('.return-card');
+  if (returnForms.length === 0) return;
+
+  const drafts = JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}');
+  const returnDrafts = {};
+  let hasData = false;
+
+  returnForms.forEach(form => {
+    const data = collectReturnFormData(form);
+    const hasItemData = Object.values(data.items).some(
+      item => item.damageLevel !== 'none' || item.returnCondition.trim()
+    );
+    if (data.paidTotal > 0 || hasItemData) {
+      returnDrafts[data.rentalId] = data;
+      hasData = true;
+    }
+  });
+
+  if (hasData) {
+    drafts['_returnForms'] = { data: returnDrafts, timestamp: Date.now() };
+    localStorage.setItem(FORM_DRAFT_KEY, JSON.stringify(drafts));
+  }
+}
+
+function getReturnFormDrafts() {
+  const drafts = JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}');
+  return drafts['_returnForms']?.data || {};
+}
+
+function clearReturnFormDrafts() {
+  const drafts = JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}');
+  delete drafts['_returnForms'];
+  localStorage.setItem(FORM_DRAFT_KEY, JSON.stringify(drafts));
+}
+
+function clearReturnFormDraft(rentalId) {
+  const draftData = getReturnFormDrafts();
+  if (draftData[rentalId]) {
+    delete draftData[rentalId];
+    const drafts = JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}');
+    if (Object.keys(draftData).length > 0) {
+      drafts['_returnForms'] = { data: draftData, timestamp: Date.now() };
+    } else {
+      delete drafts['_returnForms'];
+    }
+    localStorage.setItem(FORM_DRAFT_KEY, JSON.stringify(drafts));
+  }
+}
+
+function restoreReturnFormDrafts() {
+  const returnDrafts = getReturnFormDrafts();
+  if (Object.keys(returnDrafts).length === 0) return false;
+
+  let restored = false;
+  document.querySelectorAll('.return-card').forEach(form => {
+    const rentalId = form.dataset.rentalId;
+    const draft = returnDrafts[rentalId];
+    if (!draft) return;
+
+    const paidInput = form.querySelector('[name="paidTotal"]');
+    if (paidInput && draft.paidTotal !== undefined) {
+      paidInput.value = draft.paidTotal;
+    }
+
+    form.querySelectorAll('.return-item').forEach(itemEl => {
+      const itemId = itemEl.dataset.itemId;
+      const itemDraft = draft.items?.[itemId];
+      if (!itemDraft) return;
+
+      const damageSelect = itemEl.querySelector('[name="damageLevel"]');
+      if (damageSelect && itemDraft.damageLevel !== undefined) {
+        damageSelect.value = itemDraft.damageLevel;
+      }
+
+      const conditionInput = itemEl.querySelector('[name="returnCondition"]');
+      if (conditionInput && itemDraft.returnCondition !== undefined) {
+        conditionInput.value = itemDraft.returnCondition;
+      }
+    });
+
+    restored = true;
+  });
+
+  return restored;
 }
 
 function saveAllFormDrafts() {
@@ -94,6 +209,7 @@ function saveAllFormDrafts() {
       saveFormDraft(formId, data);
     }
   }
+  saveReturnFormDrafts();
 }
 
 const api = {
@@ -248,6 +364,10 @@ async function login(username, password) {
   applyRoleVisibility();
   showAppView();
   document.getElementById('sessionExpiredModal').classList.remove('show');
+
+  const returnDrafts = getReturnFormDrafts();
+  state.hasReturnDraft = Object.keys(returnDrafts).length > 0;
+
   if (hasAnyFormData() || Object.keys(JSON.parse(localStorage.getItem(FORM_DRAFT_KEY) || '{}')).length > 0) {
     toast('登录成功！您之前的表单草稿已保留', 'info');
   } else {
@@ -460,7 +580,18 @@ function renderReturns() {
 
   document.querySelectorAll('.return-card').forEach((form) => {
     form.addEventListener('submit', handleReturnSubmit);
+    form.addEventListener('input', () => {
+      saveReturnFormDrafts();
+    });
+    form.addEventListener('change', () => {
+      saveReturnFormDrafts();
+    });
   });
+
+  const restoredCount = Object.keys(getReturnFormDrafts()).length;
+  if (restoreReturnFormDrafts() && state.hasReturnDraft) {
+    state.hasReturnDraft = false;
+  }
 }
 
 function renderApprovals() {
@@ -572,6 +703,13 @@ function bindNavigation() {
       state.currentView = viewId;
       if (viewId === 'records') renderRecords();
       if (viewId === 'approval') renderApprovals();
+      if (viewId === 'returns' && state.hasReturnDraft) {
+        const draftCount = Object.keys(getReturnFormDrafts()).length;
+        if (draftCount > 0) {
+          toast(`已恢复 ${draftCount} 个待归还订单的验损草稿`, 'info');
+        }
+        state.hasReturnDraft = false;
+      }
     });
   });
 }
@@ -633,6 +771,7 @@ async function handleRentalSubmit(event) {
 async function handleReturnSubmit(event) {
   event.preventDefault();
   const form = event.currentTarget;
+  const rentalId = form.dataset.rentalId;
   const payload = {
     paidTotal: Number(new FormData(form).get('paidTotal') || 0),
     items: [...form.querySelectorAll('.return-item')].map((row) => ({
@@ -643,7 +782,8 @@ async function handleReturnSubmit(event) {
   };
 
   try {
-    await api.post(`/api/rentals/${form.dataset.rentalId}/return`, payload);
+    await api.post(`/api/rentals/${rentalId}/return`, payload);
+    clearReturnFormDraft(rentalId);
     toast('归还已确认，赔付金额已计算');
     await loadData();
   } catch (error) {

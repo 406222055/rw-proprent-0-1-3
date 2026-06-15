@@ -27,7 +27,7 @@
       "dailyRate": 260,
       "deposit": 2000,
       "stockTotal": 2,
-      "stockAvailable": 2,
+      "stockAvailable": 1,
       "conditionNote": "外壳做旧，镜头盖可拆",
       "status": "available",
       "createdBy": "user-admin-001",
@@ -64,5 +64,43 @@
       "createdAt": "2026-06-15T00:00:00.000Z"
     }
   ],
-  "rentals": []
+  "rentals": [
+    {
+      "id": "rental-mqevzsvy-vvrmnj",
+      "orderNo": "RO20260615001",
+      "crewName": "测试剧组",
+      "contactName": "张三",
+      "contactPhone": "13800138000",
+      "sceneName": "测试场景",
+      "startDate": "2026-06-15",
+      "endDate": "2026-06-16",
+      "status": "rented",
+      "rentTotal": 520,
+      "depositTotal": 2000,
+      "compensationTotal": 0,
+      "paidTotal": 0,
+      "compensationApproved": false,
+      "note": "",
+      "createdBy": "user-operator-001",
+      "createdAt": "2026-06-15T07:23:35.806Z",
+      "returnedAt": null,
+      "returnedBy": null,
+      "items": [
+        {
+          "id": "item-mqevzsvz-7in50p",
+          "propId": "prop-camera-01",
+          "propName": "复古手持摄影机",
+          "quantity": 1,
+          "dailyRate": 260,
+          "deposit": 2000,
+          "days": 2,
+          "rentAmount": 520,
+          "depositAmount": 2000,
+          "returnCondition": "",
+          "damageLevel": "none",
+          "compensationAmount": 0
+        }
+      ]
+    }
+  ]
 }
